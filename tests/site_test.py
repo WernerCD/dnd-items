@@ -10,7 +10,8 @@ def wait_ready(page):
 
 
 def count(page):
-    return page.evaluate("() => parseInt(document.querySelector('#countN').textContent.replace(/,/g, ''), 10)")
+    # data-n is the final number; the text may still be counting up (DndUI.count)
+    return page.evaluate("() => { const c = document.querySelector('#countN'); return parseInt(c.dataset.n || c.textContent.replace(/,/g, ''), 10); }")
 
 
 def search(page, q):
@@ -60,6 +61,103 @@ def run(page, base, check):
     txt = page.evaluate("() => document.querySelector('#dBody').textContent")
     check("not in the free SRD" in txt and "CC-BY" not in txt, "[copyright] a book item shows facts only, no rules text")
     page.keyboard.press("Escape")
+
+    # --- Sources bar (shared sources.js v2.1, STYLE 6n): std + facts on by default; OGL and CC BY third-party opt in ---
+    import json, os, tempfile
+    page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('dnd.lic.') || k === 'di.srcSel').forEach(k => localStorage.removeItem(k))")
+    ogl_reqs = []
+    page.on("request", lambda r: ogl_reqs.append(r.url) if "lic-ogl" in r.url else None)
+    page.goto(base + "?ed=2024", wait_until="load")
+    wait_ready(page)
+    boxes = dict(page.locator("#licCtl input[data-lic]").evaluate_all("l => l.map(i => [i.dataset.lic, i.checked])"))
+    check(boxes == {"std": True, "facts": True, "ogl": False, "camp": False}, f"[lic] Standard and facts on, OGL and Campaign off, no empty Third-party box ({boxes})")
+    bar = page.locator("#licCtl").inner_text()
+    check(page.locator("#licCtl .lic-n").count() == 4 and "24" in bar and "1,699" in bar and "1,942" in bar and "1,063" in bar, f"[lic] each source class shows its count ({bar!r})")
+    n_def = count(page)
+    badges = page.evaluate("() => [...document.querySelectorAll('#list .card')].map(c => (c.querySelector('.lic-badge') || {}).className || '')")
+    check(badges and all("lic-std" in b or "lic-facts" in b for b in badges), "[lic] every default card has an SRD or Facts badge")
+    page.wait_for_timeout(200)
+    check(not ogl_reqs, "[lic] the OGL file is not fetched until OGL is ticked")
+    page.locator("#licCtl input[data-lic=ogl]").check()
+    page.wait_for_function("document.querySelectorAll('#list .card .lic-badge.lic-ogl').length > 0", timeout=15000)
+    page.wait_for_timeout(300)
+    n_ogl = count(page)
+    check(n_ogl - n_def == 1063 and ogl_reqs and "lic=std.facts.ogl" in page.url, f"[lic] ticking OGL loads it and adds its 1,063 items ({n_def} -> {n_ogl})")
+    src = page.evaluate("""() => { const out = []; let g = null;
+        document.querySelectorAll('#srcList > *').forEach(r => { if (r.classList.contains('src-group')) g = r.textContent; else { const i = r.querySelector('input'); out.push([g, i.dataset.src, i.checked]); } });
+        return out; }""")
+    vom = [x for x in src if x[1] == "Vault of Magic"]
+    check(vom and vom[0][0] == "Third-party" and vom[0][2], f"[lic] the Books picker lists Vault of Magic, ticked, under Third-party ({vom})")
+    check("books=" not in page.url, "[lic] ticking OGL keeps the default book selection out of the link")
+    page.click("#rarPick summary")
+    rar = page.evaluate("() => +document.querySelector('#rarChips input[data-rar=\"Very Rare\"]').closest('label').querySelector('.n').textContent")
+    page.click("#rarPick summary")
+    page.locator("#licCtl input[data-lic=std]").uncheck()
+    page.locator("#licCtl input[data-lic=facts]").uncheck()
+    page.wait_for_timeout(400)
+    badges = page.evaluate("() => [...document.querySelectorAll('#list .card .lic-badge')].map(b => b.className)")
+    check(count(page) == 1063 and badges and all("lic-ogl" in b for b in badges), f"[lic] unticking Standard and facts leaves only the 1,063 OGL items ({count(page)})")
+    check(page.evaluate("() => document.querySelector('#othersSec').hidden"), "[lic] OGL items are not in the facts-only 'other books' section")
+    page.click("#rarPick summary")
+    rar2 = page.evaluate("() => +document.querySelector('#rarChips input[data-rar=\"Very Rare\"]').closest('label').querySelector('.n').textContent")
+    page.click("#rarPick summary")
+    check(rar2 == 159 and rar > rar2, f"[lic] the Rarity picker counts the OGL items (Very Rare: {rar2} OGL, {rar} with everything)")
+    # an OGL item: full text, its book, the OGL credit; a deep link opens it with OGL unticked
+    page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('dnd.lic.')).forEach(k => localStorage.removeItem(k))")
+    page.goto(base + "?ed=2024&item=ogl-aberrant-agreement-vom", wait_until="load")
+    page.wait_for_selector("#detail[open]", timeout=15000)
+    body = page.locator("#dBody").inner_text()
+    check("bargain" in body and "Vault of Magic" in body and "Open Game License" in body and page.locator("#dBody .lic-badge.lic-ogl").count() == 1,
+          "[lic] a deep link to an OGL item opens its full text with the OGL badge and credit")
+    check(not page.locator("#licCtl input[data-lic=ogl]").is_checked(), "[lic] the deep link loads OGL without ticking it")
+    page.keyboard.press("Escape")
+    page.locator("#licCtl [data-lic-credits]").click()
+    page.wait_for_selector("dialog.lic-dlg[open]", timeout=3000)
+    dlg = page.locator("dialog.lic-dlg").inner_text()
+    check("Vault of Magic. Copyright 2021 Open Design LLC" in dlg, "[lic] Credits lists the Section 15 line of Vault of Magic")
+    page.locator("dialog.lic-dlg summary").first.click()
+    pre = page.locator("dialog.lic-dlg pre").inner_text()
+    check("OPEN GAME LICENSE" in pre.upper() and "15. COPYRIGHT NOTICE" in pre and "Vault of Magic" in pre, "[lic] Credits carries the full OGL 1.0a with Section 15")
+    check(page.locator("#licCtl input[data-lic=private]").count() == 0, "[lic] no Private full text box without a loaded pack")
+    # a private pack (a tiny test file): the box appears, and with it ticked a facts item shows the pack text
+    fake = os.path.join(tempfile.mkdtemp(), "test-pack.json")
+    with open(fake, "w", encoding="utf-8") as f:
+        json.dump({"v": 1, "kind": "dnd-private-pack", "built": "test", "texts": {"item": {"n:orcsplitter": "TEST PACK TEXT for Orcsplitter."}}}, f)
+    page.locator("dialog.lic-dlg input[data-lic-file]").set_input_files(fake)
+    page.wait_for_function("document.querySelector('#licCtl input[data-lic=private]')", timeout=5000)
+    page.locator("dialog.lic-dlg [data-lic-close]").click()
+    check(not page.locator("#licCtl input[data-lic=private]").is_checked(), "[lic] a loaded pack adds the Private full text box, unticked")
+    page.goto(base + "?ed=2014&books=all&lic=std.facts.private&item=x-2014-pota-orcsplitter", wait_until="load")
+    page.wait_for_selector("#detail[open]", timeout=15000)
+    page.wait_for_function("document.querySelector('#dBody .lic-text-private')", timeout=5000)
+    check("TEST PACK TEXT" in page.locator("#dBody .lic-text-private").inner_text(), "[lic] with Private ticked, a facts item shows the pack text, marked private")
+    page.keyboard.press("Escape")
+    # campaign homebrew (Winterdeep): off by default, ticking it adds its 24 items, a detail links back to the journal
+    page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('dnd.lic.') || k === 'di.srcSel').forEach(k => localStorage.removeItem(k))")
+    page.goto(base + "?ed=2014", wait_until="load")
+    wait_ready(page)
+    n0 = count(page)
+    page.locator("#licCtl input[data-lic=camp]").check()
+    page.wait_for_function("document.querySelectorAll('#list .card .lic-badge.lic-camp').length > 0", timeout=15000)
+    page.wait_for_timeout(300)
+    check(count(page) - n0 == 24, f"[camp] ticking Campaign homebrew adds its 24 items ({n0} -> {count(page)})")
+    page.locator("#licCtl input[data-lic=std]").uncheck()
+    page.locator("#licCtl input[data-lic=facts]").uncheck()
+    page.wait_for_timeout(400)
+    badges = page.evaluate("() => [...document.querySelectorAll('#list .card .lic-badge')].map(b => b.className)")
+    check(count(page) == 24 and len(badges) == 24 and all("lic-camp" in b for b in badges), f"[camp] alone, the list is the 24 campaign items, each with a Campaign badge ({count(page)})")
+    page.locator("#list .card a.open").first.click()
+    page.wait_for_selector("#detail[open]", timeout=5000)
+    body = page.locator("#dBody").inner_text()
+    link = page.locator("#dBody a[href='https://wernercd.github.io/dnd-winterdeep/#items']")
+    check(link.count() == 1 and "See it in the Winterdeep campaign journal" in link.inner_text() and "Held by:" in body and page.locator("#dBody .lic-badge.lic-camp").count() == 1,
+          "[camp] a campaign item's detail shows its holder, the Campaign badge and the journal link")
+    page.keyboard.press("Escape")
+    page.locator("#licCtl [data-lic-credits]").click()
+    page.wait_for_selector("dialog.lic-dlg[open]", timeout=3000)
+    check("summaries from the campaign journal" in page.locator("dialog.lic-dlg").inner_text(), "[camp] Credits has the campaign line")
+    page.locator("dialog.lic-dlg [data-lic-close]").click()
+    page.evaluate("indexedDB.deleteDatabase('dnd-pack'); Object.keys(localStorage).filter(k => k.startsWith('dnd.lic.') || k === 'di.srcSel').forEach(k => localStorage.removeItem(k))")
 
     # --- filters survive in the link ---
     page.goto(base + "?ed=2024", wait_until="load")

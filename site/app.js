@@ -8,7 +8,7 @@
   };
 
   var PAGE = 120;
-  /* the main rulebooks: listed first in the Sources picker and selected by default */
+  /* the main rulebooks: listed first in the Books picker and selected by default */
   /* the default before shared sources.js (kept only to recognise an untouched old default) */
   var OLD_CORE = ['SRD 5.1', 'SRD 5.2', "Player's Handbook (2014)", "Player's Handbook (2024)", "Dungeon Master's Guide (2014)",
     "Dungeon Master's Guide (2024)", 'Monster Manual (2014)', 'Monster Manual (2025)', "Xanathar's Guide to Everything", "Tasha's Cauldron of Everything"];
@@ -61,6 +61,23 @@
   })();
 
   var LISTS_EMPTY = { favs: {}, wish: {}, att: [], inv: {} };
+  /* licence classes (shared sources.js v2.1, STYLE 6n): std = SRD items, facts = other official books (facts only),
+     ogl / third = third-party items with full text (fetched only when ticked), private = the reader's own pack */
+  var LIC = null, LICS = ['ogl', 'third', 'camp'], LICDATA = { ogl: null, third: null, camp: null };
+  var licOn = ['std', 'facts'];
+  function licHas(k) { return licOn.indexOf(k) >= 0; }
+  function licOf(it) { return it.lic || (it.srd ? 'std' : 'facts'); }
+  function licId(id) { var m = /^(ogl|third|camp)-/.exec(String(id || '')); return m ? m[1] : null; }
+  /* every item of the ticked classes (third-party items work with either rules edition) */
+  function pool() {
+    if (!DATA) return [];
+    var a = [];
+    if (licHas('std')) a = a.concat(DATA.items);
+    if (licHas('facts')) a = a.concat(DATA.others);
+    LICS.forEach(function (k) { if (licHas(k) && LICDATA[k]) a = a.concat(LICDATA[k]); });
+    return a;
+  }
+  function edOK(it) { return !!it.lic || it.ed === state.ed; }
   var DATA = null, BYID = {}, GROUPS = {}, BYNAME = {}, CUR_CH = null, LISTS = LISTS_EMPTY, LAST_MAIN = [], LAST_OTH = [], LINKQ = '';
   var $ = function (s) { return document.querySelector(s); };
   var esc = function (s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); };
@@ -87,7 +104,17 @@
     return (it.also || []).map(function (a) { return ' ' + bookLink({ src: a.src, page: a.page }); }).join('');
   }
   /* core rules (SRDs, PHB, DMG, MM, both editions) from the shared table (STYLE.md 6f) */
-  function coreList() { return DATA && window.DndSources ? DndSources.defaults(allBooks()) : []; }
+  function coreList() {
+    if (!DATA || !window.DndSources) return [];
+    var o = {}; DATA.items.concat(DATA.others).forEach(function (it) { itemSrcs(it).forEach(function (k) { o[k] = 1; }); });
+    return DndSources.defaults(Object.keys(o)).concat(licBooks());
+  }
+  /* book names of the third-party classes that are ticked and loaded */
+  function licBooks() {
+    var o = {};
+    LICS.forEach(function (k) { if (licHas(k) && LICDATA[k]) LICDATA[k].forEach(function (it) { o[it.src] = 1; }); });
+    return Object.keys(o);
+  }
   function coreSel() { var o = {}; coreList().forEach(function (k) { o[k] = true; }); return o; }
   function sameKeys(sel, list) { var k = Object.keys(sel || {}); return k.length === list.length && list.every(function (x) { return sel[x]; }); }
   var BOOK_HUE = {
@@ -206,7 +233,7 @@
   function activeCh() { try { return window.DndChar ? DndChar.active() : null; } catch (e) { return null; } }
   /* this character's lists, or the no-character favorites (di.favs) */
   /* read fresh from storage every time, so two open tabs never write over each other's changes */
-  function validId(id) { return !DATA || !!(BYID[id] || GROUPS[id]); }
+  function validId(id) { var c = licId(id); return !DATA || !!(BYID[id] || GROUPS[id]) || (!!c && !LICDATA[c]); }
   function cleanSet(o) {
     var r = {}, drop = false;
     if (o && typeof o === 'object') for (var k in o) { if (validId(k)) r[k] = true; else drop = true; }
@@ -217,7 +244,7 @@
     if (ch) l = ch.links[REPO] || {};
     else { var f = store.get('di.favs', {}); state.favs = f && typeof f === 'object' ? f : {}; l = { favs: state.favs }; }
     var fv = cleanSet(l.favs), wv = cleanSet(l.wish), raw = Array.isArray(l.att) ? l.att : [];
-    var at = raw.filter(function (id) { return !DATA || !!BYID[id]; });
+    var at = raw.filter(function (id) { return validId(id) && !GROUPS[id]; });
     var inv = {}, invDrop = false;
     if (l.inv && typeof l.inv === 'object') for (var k in l.inv) { if (validId(k)) inv[k] = Math.max(1, parseInt(l.inv[k], 10) || 1); else invDrop = true; }
     var out = { favs: fv[0], wish: wv[0], att: at, inv: inv };
@@ -283,7 +310,7 @@
   }
   /* skip: 'type' or 'rar' leaves that facet out, for the chip counts */
   function pass(it, q, skip) {
-    if (it.ed !== state.ed) return false;
+    if (!edOK(it)) return false;
     if (state.kind === 'magic' && !it.magic) return false;
     if (state.kind === 'mundane' && it.magic) return false;
     if (skip !== 'type' && state.types.length && state.types.indexOf(it.type) < 0) return false;
@@ -375,8 +402,10 @@
     if (!DATA) return;
     var q = state.q.trim().toLowerCase();
     CUR_CH = activeCh(); LISTS = lists();
-    var srd = DATA.items.filter(function (it) { return pass(it, q); });
-    var oth = DATA.others.filter(function (it) { return pass(it, q); });
+    var full = licHas('std') ? DATA.items : [];
+    LICS.forEach(function (k) { if (licHas(k) && LICDATA[k]) full = full.concat(LICDATA[k]); });
+    var srd = full.filter(function (it) { return pass(it, q); });
+    var oth = licHas('facts') ? DATA.others.filter(function (it) { return pass(it, q); }) : [];
     var main = toRows(state.merge ? srd.concat(oth) : srd);
     if (state.show) main = narrow(main.filter(inShow));
     sortRows(main);
@@ -397,7 +426,7 @@
     var emptyList = state.show === 'fav' ? !Object.keys(LISTS.favs).length : state.show === 'wish' ? !Object.keys(LISTS.wish).length : state.show === 'att' ? !LISTS.att.length : state.show === 'inv' ? !Object.keys(LISTS.inv).length : false;
     $('#empty').textContent = emptyList
       ? { fav: 'No favorites yet. Tap the star on any card to add it.', wish: 'Nothing on the wishlist yet. Open an item and choose Add to wishlist.', att: 'Nothing attuned yet. Open an item that needs attunement and choose Attune.', inv: 'Nothing in the inventory yet. Open an item and choose Add to inventory, or import the character in the D&D Toolbox.' }[state.show]
-      : 'No items match. Try clearing a filter, adding books in Sources, or switching the rules edition.' + (state.usable && CUR_CH ? ' (Usable by ' + CUR_CH.name + ' is on.)' : '');
+      : 'No items match. Try clearing a filter, ticking more boxes in the Sources bar, adding books in Books, or switching the rules edition.' + (state.usable && CUR_CH ? ' (Usable by ' + CUR_CH.name + ' is on.)' : '');
     if (state.merge) $('#othersSec').hidden = true;
     else {
       if (state.show) oth = oth.filter(inShow);
@@ -419,7 +448,7 @@
     var box = $('#chartBox');
     if (!box.open || !window.DndPlot || !DATA) return;
     var by = {}, seen = {};
-    DATA.items.concat(DATA.others).forEach(function (it) { if (it.ed === state.ed) seen[it.rarity] = 1; });
+    pool().forEach(function (it) { if (edOK(it)) seen[it.rarity] = 1; });
     rows.forEach(function (r) { (r.isGroup ? r.members : [r]).forEach(function (m) { by[m.rarity] = (by[m.rarity] || 0) + 1; }); });
     var labels = RAR_ORDER.filter(function (k) { return seen[k]; });
     var o = { labels: labels, values: labels.map(function (k) { return by[k] || 0; }), name: 'Items', xLabel: 'Rarity', yLabel: 'Items',
@@ -611,16 +640,17 @@
   }
   function card(r) {
     if (r.isGroup) return groupCard(r);
-    var h = '<article class="card' + (r.srd ? '' : ' book') + '"' + rarAttr(r.rarity) + ' data-id="' + esc(r.id) + '" data-spot>' +
+    var txt = r.srd || r.lic;
+    var h = '<article class="card' + (txt ? '' : ' book') + '"' + rarAttr(r.rarity) + ' data-id="' + esc(r.id) + '" data-spot>' +
       '<div class="card-top"><div><h3>' + openLink(r.id, r.name) + '</h3></div></div>' + favBtn(r.id, r.name) +
       '<div class="pills">' + rarPill(r.rarity) + marks(r) + '</div>' + metaLine(r) +
-      '<div class="src">' + srcTag(r) + alsoTags(r) + (r.srd ? '' : ' <span class="small">facts only</span>') + '</div>';
+      '<div class="src">' + srcTag(r) + alsoTags(r) + (txt ? '' : ' <span class="small">facts only</span>') + ' ' + DndSources.badge(licOf(r)) + '</div>';
     if (state.detail !== 'basic') {
       var f = factsLine(r);
       if (f.length) h += '<p class="facts">' + esc(f.join(' · ')) + '</p>';
       if (r.summary) h += '<p class="summary">' + esc(r.summary) + '</p>';
     }
-    if (state.detail === 'full') h += r.srd ? '<div class="itext mini">' + md(r.desc) + '</div>' : '<p class="small muted nostats">Rules text is in ' + esc(srcLabel(r)) + '.</p>';
+    if (state.detail === 'full') h += txt ? '<div class="itext mini">' + md(r.desc) + '</div>' : '<p class="small muted nostats">Rules text is in ' + esc(srcLabel(r)) + '.</p>';
     return h + '</article>';
   }
   function groupCard(g) {
@@ -629,7 +659,7 @@
     var h = '<article class="card group"' + rarAttr(g.rarity) + ' data-group="' + esc(g.id) + '" data-spot>' +
       '<div class="card-top"><div><h3>' + openLink(g.id, g.name) + '</h3><div class="alt">' + g.members.length + ' variants</div></div></div>' + favBtn(g.id, g.name) +
       '<div class="pills">' + (g.rarLo !== g.rarity ? rarPill(g.rarLo) + '<span class="small">to</span>' + rarPill(g.rarity) : rarPill(g.rarity)) + marks(g) + '</div>' + metaLine(g) +
-      '<div class="src">' + srcTag(g) + alsoTags(g.members[0]) + '</div>';
+      '<div class="src">' + srcTag(g) + alsoTags(g.members[0]) + ' ' + DndSources.badge(licOf(g.members[0])) + '</div>';
     if (state.detail !== 'basic') {
       h += '<p class="facts">' + esc(shown) + '</p>';
       if (g.members[0].summary) h += '<p class="summary">' + esc(g.members[0].summary) + '</p>';
@@ -640,15 +670,15 @@
   function otherRow(o) {
     return '<div class="other"' + rarAttr(o.rarity) + ' data-id="' + esc(o.id) + '">' +
       '<b>' + openLink(o.id, o.name) + '</b>' + favBtn(o.id, o.name) + '<div class="pills">' + rarPill(o.rarity) + marks(o) + '</div>' + metaLine(o) +
-      '<div class="src">' + srcTag(o) + '</div></div>';
+      '<div class="src">' + srcTag(o) + ' ' + DndSources.badge(licOf(o)) + '</div></div>';
   }
 
   /* type and rarity chips, built from the data for this edition */
   function renderChips() {
     /* counts follow every other filter (books, kind, search...), so a chip's number is what you get */
-    var types = {}, rars = {}, atts = {}, all = {}, q = state.q.trim().toLowerCase(), pool = state.merge ? DATA.items.concat(DATA.others) : DATA.items;
-    pool.forEach(function (it) {
-      if (it.ed !== state.ed) return;
+    var types = {}, rars = {}, atts = {}, all = {}, q = state.q.trim().toLowerCase();
+    pool().forEach(function (it) {
+      if (!edOK(it)) return;
       all[it.type] = all[it.rarity] = 1;
       if (pass(it, q, 'type')) types[it.type] = (types[it.type] || 0) + 1;
       if (pass(it, q, 'rar')) rars[it.rarity] = (rars[it.rarity] || 0) + 1;
@@ -674,7 +704,7 @@
   /* source picker: every source in the current edition, with counts */
   function sourceCounts() {
     var c = {};
-    DATA.items.concat(DATA.others).forEach(function (it) { if (it.ed === state.ed) itemSrcs(it).forEach(function (k) { c[k] = (c[k] || 0) + 1; }); });
+    pool().forEach(function (it) { if (edOK(it)) itemSrcs(it).forEach(function (k) { c[k] = (c[k] || 0) + 1; }); });
     return c;
   }
   function srcOrder(keys) { return window.DndSources ? DndSources.sort(keys) : keys.slice().sort(); }
@@ -683,7 +713,7 @@
     var c = sourceCounts(), keys = srcOrder(Object.keys(c));
     var on = keys.filter(srcOn).length, q = state.srcQ.trim().toLowerCase();
     var lastGroup = null;
-    $('#srcSum').textContent = 'Sources' + (on === keys.length ? '' : ' (' + on + ' of ' + keys.length + ')');
+    $('#srcSum').textContent = 'Books' + (on === keys.length ? '' : ' (' + on + ' of ' + keys.length + ')');
     $('#srcPick').classList.toggle('filtered', on !== keys.length);
     $('#srcList').innerHTML = keys.filter(function (k) { return !q || k.toLowerCase().indexOf(q) >= 0; }).map(function (k) {
       var g = srcGroup(k), head = g && g !== lastGroup ? '<div class="src-group">' + esc(g) + '</div>' : '';
@@ -691,7 +721,7 @@
       return head + '<label class="srcrow"' + hueAttr(k) + '><input type="checkbox" data-src="' + esc(k) + '"' + (srcOn(k) ? ' checked' : '') + '> <i class="dot" aria-hidden="true"></i><span>' + esc(k) + '</span><span class="n">' + c[k] + '</span></label>';
     }).join('') || '<p class="small muted">No book matches.</p>';
   }
-  function allBooks() { var o = {}; DATA.items.concat(DATA.others).forEach(function (it) { itemSrcs(it).forEach(function (k) { o[k] = 1; }); }); return Object.keys(o); }
+  function allBooks() { var o = {}; pool().forEach(function (it) { itemSrcs(it).forEach(function (k) { o[k] = 1; }); }); return Object.keys(o); }
   function setSources(keys, on) {
     var sel = Object.assign({}, state.srcSel);
     keys.forEach(function (k) { if (on) sel[k] = true; else delete sel[k]; });
@@ -702,10 +732,10 @@
   }
   function renderSourceLinks() {
     var per = {};
-    DATA.items.concat(DATA.others).forEach(function (it) { itemSrcs(it).forEach(function (k) { per[k] = per[k] || { 2014: 0, 2024: 0 }; per[k][it.ed]++; }); });
+    DATA.items.concat(DATA.others, LICDATA.ogl || [], LICDATA.third || [], LICDATA.camp || []).forEach(function (it) { itemSrcs(it).forEach(function (k) { per[k] = per[k] || { 2014: 0, 2024: 0 }; per[k][it.ed]++; }); });
     $('#srcLinks').innerHTML = srcOrder(Object.keys(per)).map(function (k) {
       var u = bookUrl(k), n = per[k], cnt = [n[2014] ? '2014: ' + n[2014] : '', n[2024] ? '2024: ' + n[2024] : ''].filter(Boolean).join(', ');
-      var note = /^SRD/.test(k) ? ' (free, CC-BY-4.0, full text)' : '';
+      var note = /^SRD/.test(k) ? ' (free, CC-BY-4.0, full text)' : DndSources.info(k).group === 5 ? ' (third-party, full text: see Sources > Credits)' : DndSources.info(k).group === 6 ? ' (our campaign homebrew: summaries only)' : '';
       return '<li><i class="dot"' + hueAttr(k) + '></i><span>' + (u ? '<a href="' + u + '" target="_blank" rel="noopener">' + esc(k) + '</a>' : esc(k)) + esc(note) +
         ' <span class="small">' + esc(cnt) + '</span></span></li>';
     }).join('');
@@ -719,7 +749,7 @@
     return alt || null;
   }
   function factsTable(it) {
-    var rows = [['Type', it.type + (it.weapon && it.weapon.cat ? ' (' + it.weapon.cat.toLowerCase() + (it.weapon.ranged ? ' ranged' : ' melee') + ' weapon)' : '') + (it.armor && it.armor.cat && it.armor.cat !== 'Shield' ? ' (' + it.armor.cat.toLowerCase() + ' armor)' : '')],
+    var rows = [['Type', it.type + (it.weapon && it.weapon.cat ? ' (' + it.weapon.cat.toLowerCase() + (it.weapon.ranged ? ' ranged' : ' melee') + ' weapon)' : '') + (it.armor && it.armor.cat && it.armor.cat !== 'Shield' ? ' (' + it.armor.cat.toLowerCase() + ' armor)' : '') + (it.typeNote ? ' (' + it.typeNote + ')' : '')],
       ['Rarity', it.rarity], ['Attunement', it.attune ? attuneText(it.attune) : (it.magic ? 'No' : '')], ['Consumable', it.consumable ? 'Yes' : '']];
     var w = it.weapon, a = it.armor;
     if (w) {
@@ -730,8 +760,21 @@
     }
     if (a) { rows.push(['Armor Class', a.ac]); rows.push(['Strength', a.str || '']); rows.push(['Stealth', a.stealth ? 'Disadvantage' : '']); }
     rows.push(['Cost', money(it.cost)]); rows.push(['Weight', it.weight ? it.weight + ' lb' : '']);
-    rows.push(['Rules', it.ed + (it.srd ? ' (' + it.src + ')' : '')]);
+    rows.push(['Rules', it.lic === 'camp' ? 'Campaign homebrew (shown under either rules edition)' : it.lic ? '5th edition (works with either rules edition)' : it.ed + (it.srd ? ' (' + it.src + ')' : '')]);
     return '<dl class="facts-dl">' + rows.filter(function (r) { return r[1]; }).map(function (r) { return '<dt>' + esc(r[0]) + '</dt><dd' + (r[0] === 'Damage' || r[0] === 'Properties' ? ' data-dice data-roll-entry="' + r[0] + '"' : '') + '>' + esc(r[1]) + '</dd>'; }).join('') + '</dl>';
+  }
+  function licCredit(it) {
+    var b = srcLabel(it);
+    return it.lic === 'ogl' ? 'From ' + b + ': Open Game Content under the Open Game License 1.0a, via Open5e. Sources > Credits has the licence and Section 15.'
+      : 'From ' + b + ', CC BY 4.0, via Open5e. Sources > Credits has the attribution.';
+  }
+  /* official non-SRD items: text from the reader's own private pack, only while that class is ticked */
+  function packBlock(it) {
+    if (!licHas('private')) return '';
+    var t = DndSources.pack.text('item', it.name, DndSources.info(it.src).code);
+    if (!t) return '<p class="small muted">Your private pack has no text for this item.</p>';
+    return '<div class="lic-text-private" data-dice data-links><p class="small">' + DndSources.badge('private') + ' From your private pack (this browser only)</p>' +
+      t.split(/\n+/).map(function (p) { return '<p>' + esc(p) + '</p>'; }).join('') + '</div>';
   }
   var favsAtOpen = null;
   function openDetail(id) {
@@ -744,23 +787,26 @@
     if (g) {
       var m = g.filter(function (x) { return x.ed === g[0].ed; }), first = m[0];
       h = '<div class="sb-head"><h2 id="dTitle">' + esc(groupLabel(first.groupName)) + '</h2>' +
-        '<p class="sb-sub">' + esc(first.type + ', ' + m.length + ' variants') + ' ' + bookLink(first) + alsoLinks(first) + '</p></div>' +
+        '<p class="sb-sub">' + esc(first.type + ', ' + m.length + ' variants') + ' ' + bookLink(first) + alsoLinks(first) + ' ' + DndSources.badge(licOf(first)) + '</p></div>' +
         '<div class="mn-actions">' + favDlgBtn(id) + wishBtn(id) + '</div>' +
         '<div class="itext" data-dice data-links>' + md(first.desc) + '</div><div class="sb-sec">Variants</div><ul class="variants">' +
         m.map(function (x) { return '<li><button type="button" class="linkish" data-open="' + esc(x.id) + '">' + esc(x.name) + '</button> ' + rarPill(x.rarity) + (x.attune ? ' <span class="small">attunement</span>' : '') + (isFav(x.id) ? ' <span class="mark fav">&#9733;</span>' : '') + marks(x) + '</li>'; }).join('') + '</ul>';
     } else {
-      var alt = otherEd(it);
+      var alt = it.lic ? null : otherEd(it);
       h = '<div class="sb-head"><h2 id="dTitle">' + esc(it.name) + '</h2>' +
-        '<p class="sb-sub">' + esc(it.type + ', ' + it.rarity.toLowerCase() + (it.attune ? ' (' + attuneText(it.attune).toLowerCase() + ')' : '')) + ' ' + bookLink(it) + alsoLinks(it) + '</p></div>';
+        '<p class="sb-sub">' + esc(it.type + ', ' + it.rarity.toLowerCase() + (it.attune ? ' (' + attuneText(it.attune).toLowerCase() + ')' : '')) + ' ' + bookLink(it) + alsoLinks(it) + ' ' + DndSources.badge(licOf(it)) + '</p></div>';
       h += '<div class="ed-tabs">' + ['2014', '2024'].map(function (e) {
         var target = e === it.ed ? it : alt && alt.ed === e ? alt : null;
-        return target ? '<button type="button" data-open="' + esc(target.id) + '" aria-selected="' + (e === it.ed) + '">' + e + ' rules</button>' : '';
+        return target && !it.lic ? '<button type="button" data-open="' + esc(target.id) + '" aria-selected="' + (e === it.ed) + '">' + e + ' rules</button>' : '';
       }).join('') + (it.group ? '<button type="button" data-open="' + esc(it.group) + '">All variants</button>' : '') + '</div>';
       h += '<div class="mn-actions">' + favDlgBtn(id) + invBtn(id) + wishBtn(id) + attBtn(it) + '</div>';
       h += factsTable(it);
       if (it.summary) h += '<p class="summary">' + esc(it.summary) + '</p>';
       if (it.srd) h += '<div class="itext" data-dice data-links>' + md(it.desc) + '</div><p class="small">Text from the ' + (it.src === 'SRD 5.1' ? 'System Reference Document 5.1' : 'System Reference Document 5.2') + ', CC-BY-4.0.</p>';
-      else h += '<div class="wsnote">This item is not in the free SRD, so its rules text is not reproduced here. Look it up in <b>' + esc(it.src) + '</b>' + (it.page ? ', page ' + esc(it.page) : '') + (bookUrl(it.src) ? ' (<a href="' + bookUrl(it.src) + '" target="_blank" rel="noopener">D&amp;D Beyond</a>)' : '') + '.</div>';
+      else if (it.lic === 'camp') h += '<div class="itext" data-dice data-links>' + md(it.desc) + '</div>' + (it.holder ? '<p class="camp-holder"><b>Held by:</b> ' + esc(it.holder) + '</p>' : '') +
+        (it.url ? '<p class="small lic-credit"><a href="' + esc(it.url) + '" rel="noopener">See it in the Winterdeep campaign journal</a></p>' : '');
+      else if (it.lic) h += '<div class="itext" data-dice data-links>' + md(it.desc) + '</div><p class="small lic-credit">' + esc(licCredit(it)) + '</p>';
+      else h += '<div class="wsnote">This item is not in the free SRD, so its rules text is not reproduced here. Look it up in <b>' + esc(it.src) + '</b>' + (it.page ? ', page ' + esc(it.page) : '') + (bookUrl(it.src) ? ' (<a href="' + bookUrl(it.src) + '" target="_blank" rel="noopener">D&amp;D Beyond</a>)' : '') + '.</div>' + packBlock(it);
     }
     $('#dBody').innerHTML = h;
     /* dice.js names rolls after the item (STYLE 6k) */
@@ -991,7 +1037,27 @@
       if (it.summaryRef && BYID[it.summaryRef]) it.summary = BYID[it.summaryRef].summary;
     });
     var n14 = d.items.filter(function (i) { return i.ed === '2014'; }).length;
-    $('#generated').textContent = 'Data built ' + d.generated + ' · ' + d.items.length.toLocaleString() + ' SRD items with full text (2014: ' + n14 + ', 2024: ' + (d.items.length - n14) + '), ' + d.others.length.toLocaleString() + ' more from other books (facts only).';
+    d.lic = d.lic || {};
+    var lc = function (k) { return (d.lic[k] && d.lic[k].count) || 0; };
+    $('#generated').textContent = 'Data built ' + d.generated + ' · ' + d.items.length.toLocaleString() + ' SRD items with full text (2014: ' + n14 + ', 2024: ' + (d.items.length - n14) + '), ' + d.others.length.toLocaleString() + ' more from other books (facts only); ' + lc('ogl').toLocaleString() + ' OGL and ' + lc('third').toLocaleString() + ' CC BY third-party items with full text; ' + lc('camp') + ' Winterdeep campaign items (summaries).';
+    LIC = DndSources.control({
+      el: $('#licCtl'), site: 'dnd-items', def: ['std', 'facts'], counts: licCounts(),
+      credits: { std: 'Item text from the System Reference Documents 5.1 and 5.2 by Wizards of the Coast LLC, available at <a href="' + SRD_URL + '" rel="noopener">dnd.wizards.com</a>, licensed under <a href="https://creativecommons.org/licenses/by/4.0/legalcode" rel="noopener">CC BY 4.0</a>, retrieved through the <a href="https://open5e.com" rel="noopener">Open5e</a> API.',
+        facts: 'Names, types, rarities, attunement and page references (no rules text) compiled from the community <a href="https://github.com/5etools-mirror-3/5etools-src" rel="noopener">5etools</a> dataset. Read each item in the book named on its card.',
+        ogl: d.lic.ogl ? d.lic.ogl.credits : [], third: d.lic.third ? d.lic.third.credits : [],
+        camp: 'Items created by the Winterdeep campaign\u2019s DM; summaries from the campaign journal. <a href="https://wernercd.github.io/dnd-winterdeep/#items" rel="noopener">The Winterdeep campaign journal</a>.' },
+      onChange: function (on) {
+        /* the Books picker follows the classes: an untouched default stays the default, a newly ticked class brings its books */
+        var wasCore = sameKeys(state.srcSel, coreList()), added = on.filter(function (k) { return !licHas(k); });
+        licOn = on;
+        var sel = wasCore ? coreSel() : Object.assign({}, state.srcSel);
+        if (!wasCore) added.forEach(function (k) { (LICDATA[k] || []).forEach(function (it) { sel[it.src] = true; }); });
+        state.srcSel = sel;
+        licLoad(); update({});
+        if ($('#detail').open && dlgId) openDetail(dlgId);   /* a pack that loads or a class ticked while it is open */
+      }
+    });
+    licOn = LIC.on();
     if (state.srcAllPending) { state.srcSel = {}; allBooks().forEach(function (k) { state.srcSel[k] = true; }); delete state.srcAllPending; }
     else if (state.srcDefault) state.srcSel = coreSel();
     delete state.srcDefault;
@@ -1000,9 +1066,43 @@
     checkImport();
     var open = params.get('item');
     if (open && (BYID[open] || GROUPS[open])) openDetail(open);
+    licLoad();
   }).catch(function (err) {
     $('#list').innerHTML = '<p class="empty">Could not load the item data (' + esc(err.message) + ').</p>';
   });
+  /* ---------- licence classes ---------- */
+  function licCounts() {
+    if (!DATA) return {};
+    return { std: DATA.items.length, facts: DATA.others.length, ogl: (DATA.lic.ogl || {}).count || 0, third: (DATA.lic.third || {}).count || 0, camp: (DATA.lic.camp || {}).count || 0 };
+  }
+  /* a deep link or a saved list may name a third-party item: load its class (without ticking it) so it resolves */
+  function licNeeded(k) {
+    var t = ' ' + (params.get('item') || '') + ' ' + location.search + JSON.stringify(store.get('di.favs', {}));
+    var ch = activeCh(); if (ch) t += JSON.stringify(ch.links[REPO] || {});
+    return new RegExp('(^|[^a-z])' + k + '-[a-z0-9]').test(decodeURIComponent(t));
+  }
+  function licLoad() {
+    LICS.forEach(function (k) {
+      if (!(licHas(k) || licNeeded(k)) || LICDATA[k] || !(DATA.lic[k] || {}).count) return;
+      $('#countRest').textContent = ' items (loading ' + DndSources.LIC[k].label + ' items...)';
+      DndSources.load('data/lic-' + k + '.json?v=dev').then(function (d) {
+        if (LICDATA[k]) return;
+        var wasCore = sameKeys(state.srcSel, coreList());
+        LICDATA[k] = d.items || [];
+        LICDATA[k].forEach(function (it) { BYID[it.id] = it; });
+        /* ticking the class is the opt-in: its books come on with it, unless the reader picked books by hand */
+        var sel = Object.assign({}, state.srcSel);
+        if (wasCore) sel = coreSel(); else if (licHas(k)) LICDATA[k].forEach(function (it) { sel[it.src] = true; });
+        state.srcSel = sel;
+        KEYIDX = null;
+        renderSourceLinks();
+        update({});
+        var open = params.get('item');
+        if (open && licId(open) === k && BYID[open] && !$('#detail').open) openDetail(open);
+      }).catch(function (e) { $('#countRest').textContent = ' items (could not load ' + DndSources.LIC[k].label + ': ' + e.message + ')'; });
+    });
+  }
+
   /* load the next page of cards when the Show more button scrolls into view */
   if ('IntersectionObserver' in window) {
     var io = new IntersectionObserver(function (entries) {

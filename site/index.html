@@ -72,6 +72,7 @@
       <input type="search" id="search" placeholder="Name, property, rule text...">
     </div>
   </div>
+  <div class="wrap" id="licCtl"></div>
   <div class="wrap filters">
     <details class="srcpick fpick" id="typePick">
       <summary id="typeSum">Type</summary>
@@ -95,9 +96,9 @@
       </div>
     </details>
     <details class="srcpick" id="srcPick">
-      <summary id="srcSum">Sources</summary>
+      <summary id="srcSum">Books</summary>
       <div class="srcpop">
-        <input type="search" id="srcQ" placeholder="Find a book..." aria-label="Filter sources">
+        <input type="search" id="srcQ" placeholder="Find a book..." aria-label="Filter books">
         <div class="srcbtns"><button type="button" id="srcCore">Core books</button><button type="button" id="srcAll">Select all</button><button type="button" id="srcNone">Clear all</button><button type="button" id="srcShown">Only matches</button></div>
         <div id="srcList" class="srclist"></div>
       </div>
@@ -170,6 +171,7 @@
     <h2>About</h2>
     <p>Search every item in the free D&amp;D 5e System Reference Documents, with full rules text, for the 2014 rules (SRD 5.1) and the 2024 rules (SRD 5.2). Items from the other official books are listed as an index: name, type, rarity, attunement, book and page, so you know where to look them up.</p>
     <p>Item text marked <em>SRD 5.1</em> or <em>SRD 5.2</em> comes from the System Reference Documents 5.1 and 5.2 by Wizards of the Coast LLC, available at <a href="https://dnd.wizards.com/resources/systems-reference-document" rel="noopener">dnd.wizards.com</a> and licensed under the <a href="https://creativecommons.org/licenses/by/4.0/legalcode" rel="noopener">Creative Commons Attribution 4.0 International License</a>. It was retrieved through the <a href="https://open5e.com" rel="noopener">Open5e</a> API. The index of items from other books (facts only, no rules text) was compiled from the community <a href="https://github.com/5etools-mirror-3/5etools-src" rel="noopener">5etools</a> dataset. Unofficial fan content; not affiliated with or endorsed by Wizards of the Coast.</p>
+    <p>The <b>Sources</b> bar picks which kinds of item are listed, and every card carries a badge for its kind: <b>Standard (SRD)</b>, the SRD items with full text; <b>Official, facts only</b>, the index of items from the other official books (both on by default); <b>OGL</b>, third-party magic items with full text published under the Open Game License 1.0a (Kobold Press's Vault of Magic), via <a href="https://open5e.com" rel="noopener">Open5e</a>; and <b>Third-party (CC BY / ORC)</b>, other publishers' CC BY 4.0 items, shown once there are any. <b>Campaign homebrew (Winterdeep)</b>, off by default, lists the items created by our Winterdeep campaign's DM, with the campaign journal's one-line summary, who holds each one, and a link back to the <a href="https://wernercd.github.io/dnd-winterdeep/#items" rel="noopener">campaign journal</a>. Third-party items are 5th edition items that work with either rules edition, so they show under both. The bar's <b>Credits</b> button lists every book with its copyright line and the full Open Game License with its Section 15, and can load a private pack of your own (kept in this browser only).</p>
     <p class="muted" id="generated"></p>
     <p><a href="changes.html">See what's changed</a></p>
   </section>

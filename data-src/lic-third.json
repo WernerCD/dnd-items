@@ -1,0 +1,9 @@
+{
+ "generated": "by dnd-superset tools/export_site.py lic at b0781d15 on 2026-12-05 -- do not edit by hand; re-export from the superset",
+ "class": "third",
+ "license": "CC-BY-4.0",
+ "notice": "Licensed under CC BY 4.0, or the ORC License where a book's line carries the ORC notice (Black Flag SRD); credit each book below.",
+ "credits": [],
+ "count": 0,
+ "records": {}
+}

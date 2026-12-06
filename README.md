@@ -6,7 +6,8 @@ A searchable list of D&D 5e items for both the **2014** and **2024** rules: magi
 
 ## Features
 - Pick the rules edition (2014 or 2024) and search names, properties and rules text.
-- Filters: magic / mundane; tick-box menus for type, rarity and attunement (any, class-limited, optional, none); consumables, favorites only, and a searchable **Sources** picker (Core books / Select all / Clear all / Only matches). The core rulebooks (SRDs, PHB, DMG, MM, Xanathar's, Tasha's) are listed first and are the only ones selected at first.
+- **Sources** bar (shared `sources.js` v2.1): Standard (SRD) and Official, facts only are on by default; OGL (Kobold Press's Vault of Magic, full text) Third-party (CC BY / ORC) and Campaign homebrew (Winterdeep) are opt-in, each card carries a badge, and Credits holds every Section 15 line and the full OGL.
+- Filters: magic / mundane; tick-box menus for type, rarity and attunement (any, class-limited, optional, none); consumables, favorites only, and a searchable **Books** picker (Core books / Select all / Clear all / Only matches). The core rulebooks (SRDs, PHB, DMG, MM, Xanathar's, Tasha's) are listed first and are the only ones selected at first.
 - Card detail toggle: **Basic** (name, rarity, type, attunement, source), **Stats** (cost, weight, damage, properties, weapon mastery, AC), or **Full** (the whole SRD text on every card).
 - **Group variants**: the SRD lists every +1/+2/+3 weapon, every Holy Avenger blade and so on as its own item; grouped, they show as one card with a list of variants.
 - Click any card for the details: a facts table, the full SRD text (tables included), a 2014/2024 switch when the item exists in both, and a link to the source book.
@@ -39,6 +40,8 @@ Nothing is taken from D&D Beyond; the site only links to its book pages. Partner
 | `tools/fetch_sources.py` | Refreshes `source/` from Open5e and `data-src/other-items.json` from 5etools (run by hand) |
 | `source/` | Raw Open5e exports (SRD 5.1 and 5.2, CC-BY-4.0) |
 | `data-src/other-items.json` | Facts-only index of non-SRD items |
+| `data-src/lic-ogl.json`, `data-src/lic-third.json` | Third-party items with full text under the OGL 1.0a / CC BY 4.0, exported from the private dnd-superset (do not edit by hand). The build refuses a wrong licence or any scraped record and writes `site/data/lic-<class>.json`, which the page fetches only when that class is ticked in the **Sources** bar (shared `sources.js` v2.1); counts, credit lines and the book map go in `items.json` under `lic`. Third-party items stay out of `search.json` and `offline.json` |
+| `data-src/lic-camp.json` | The Winterdeep campaign's homebrew items (our one-line summaries, holder, journal link), class `camp`, licence `campaign-homebrew`; same route as the OGL file, to `site/data/lic-camp.json` (off by default) |
 | `data-src/summaries.json` | Original one-line summaries, keyed by normalized item name (`2014|name` where the 2014 rules differ) |
 
 ## Run locally
