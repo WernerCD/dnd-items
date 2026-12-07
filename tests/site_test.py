@@ -70,9 +70,9 @@ def run(page, base, check):
     page.goto(base + "?ed=2024", wait_until="load")
     wait_ready(page)
     boxes = dict(page.locator("#licCtl input[data-lic]").evaluate_all("l => l.map(i => [i.dataset.lic, i.checked])"))
-    check(boxes == {"std": True, "facts": True, "ogl": False, "camp": False}, f"[lic] Standard and facts on, OGL and Campaign off, no empty Third-party box ({boxes})")
+    check(boxes == {"std": True, "facts": True, "ogl": False, "third": False, "camp": False}, f"[lic] Standard and facts on, OGL, Third-party and Campaign off ({boxes})")
     bar = page.locator("#licCtl").inner_text()
-    check(page.locator("#licCtl .lic-n").count() == 4 and "24" in bar and "1,699" in bar and "1,942" in bar and "1,063" in bar, f"[lic] each source class shows its count ({bar!r})")
+    check(page.locator("#licCtl .lic-n").count() == 5 and "309" in bar and "24" in bar and "1,699" in bar and "1,942" in bar and "1,063" in bar, f"[lic] each source class shows its count ({bar!r})")
     n_def = count(page)
     badges = page.evaluate("() => [...document.querySelectorAll('#list .card')].map(c => (c.querySelector('.lic-badge') || {}).className || '')")
     check(badges and all("lic-std" in b or "lic-facts" in b for b in badges), "[lic] every default card has an SRD or Facts badge")
@@ -102,6 +102,16 @@ def run(page, base, check):
     rar2 = page.evaluate("() => +document.querySelector('#rarChips input[data-rar=\"Very Rare\"]').closest('label').querySelector('.n').textContent")
     page.click("#rarPick summary")
     check(rar2 == 159 and rar > rar2, f"[lic] the Rarity picker counts the OGL items (Very Rare: {rar2} OGL, {rar} with everything)")
+    # Third-party (CC BY / ORC): Black Flag SRD and Level Up A5e items, off by default, each with its badge and credit
+    page.locator("#licCtl input[data-lic=ogl]").uncheck()
+    page.locator("#licCtl input[data-lic=third]").check()
+    page.wait_for_function("document.querySelectorAll('#list .card .lic-badge.lic-third').length > 0", timeout=15000)
+    page.wait_for_timeout(400)
+    badges = page.evaluate("() => [...document.querySelectorAll('#list .card .lic-badge')].map(b => b.className)")
+    check(count(page) == 309 and badges and all("lic-third" in b for b in badges), f"[lic] Third-party alone lists its 309 items, each with its badge ({count(page)})")
+    third = json.load(open(os.path.join(os.path.dirname(__file__), "..", "site", "data", "items.json"), encoding="utf-8"))["lic"]["third"]
+    lines = " ".join(c["line"] for c in third["credits"])
+    check("ORC NOTICE" in lines and lines.count("A5E System Reference Document") == 2, "[lic] the third-party file credits Black Flag (ORC notice) and both A5e books (A5ESRD)")
     # an OGL item: full text, its book, the OGL credit; a deep link opens it with OGL unticked
     page.evaluate("Object.keys(localStorage).filter(k => k.startsWith('dnd.lic.')).forEach(k => localStorage.removeItem(k))")
     page.goto(base + "?ed=2024&item=ogl-aberrant-agreement-vom", wait_until="load")
